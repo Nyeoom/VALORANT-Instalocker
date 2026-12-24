@@ -1,0 +1,72 @@
+name: Build & Release Windows Executable
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    name: Build VALORANT Instalocker.exe
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+          cache-dependency-path: requirements.txt
+
+      - name: Install dependencies
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          python install_and_build/install.py
+
+      - name: Verify Python syntax
+        shell: pwsh
+        run: |
+          python -m py_compile main.py install_and_build/install.py install_and_build/build.py
+
+      - name: Build Windows executable
+        shell: pwsh
+        run: |
+          python install_and_build/build.py
+
+      - name: Verify executable and generate SHA-256 checksum
+        shell: pwsh
+        run: |
+          $exe = "dist/VALORANT Instalocker.exe"
+          if (-not (Test-Path $exe)) {
+            throw "Expected executable not found at $exe"
+          }
+          $hash = (Get-FileHash -Path $exe -Algorithm SHA256).Hash.ToLower()
+          "$hash  VALORANT.Instalocker.exe" | Out-File -FilePath "dist/VALORANT.Instalocker.exe.sha256" -Encoding ascii -NoNewline
+          Write-Host "Built $exe ($( (Get-Item $exe).Length ) bytes)"
+          Write-Host "SHA-256: $hash"
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: VALORANT-Instalocker-windows
+          path: |
+            dist/VALORANT Instalocker.exe
+            dist/VALORANT.Instalocker.exe.sha256
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            dist/VALORANT Instalocker.exe
+            dist/VALORANT.Instalocker.exe.sha256
