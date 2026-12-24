@@ -1,3 +1,4 @@
-cd install_and_build
-python install.py
-cmd /K
+@echo off
+cd /d "%~dp0"
+python install_and_build\install.py
+pause

@@ -4,4 +4,3 @@ pyinstaller
 requests
 screeninfo>=0.8.1
 valclient @ git+https://github.com/colinhartigan/valclient.py.git
-pywin32

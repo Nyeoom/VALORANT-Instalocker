@@ -16,10 +16,15 @@ addEventListener('load', () => {
 
 function fillAgentList() {
 
+    const agentsContainer = document.getElementById("agents");
+
     fetch("./json/agents.json")
-    .then((response) => response.json())
+    .then((response) => {
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        return response.json();
+    })
     .then((agentJSON) => {
-        
+
         let agents = Object.keys( agentJSON );
 
         for (const agent of agents) {
@@ -28,23 +33,28 @@ function fillAgentList() {
             agent_div.className = "agent";
             agent_div.id = agent;
 
-            agent_div.setAttribute('onclick', `pickAgent('${agent}')`);
-    
+            agent_div.addEventListener('click', () => pickAgent(agent));
+
             let agent_div_thumbnail = document.createElement("img");
             agent_div_thumbnail.className = "agent-thumb";
+            agent_div_thumbnail.alt = agent;
             agent_div_thumbnail.src = `./assets/images/agent-banners/${ agent.toLowerCase() }.png`;
-    
+
             let agent_div_name = document.createElement("p");
             agent_div_name.innerText = agent;
 
             agent_div.appendChild( agent_div_thumbnail );
             agent_div.appendChild( agent_div_name );
 
-            document.getElementById("agents").appendChild(agent_div);
+            agentsContainer.appendChild(agent_div);
 
         }
 
     })
+    .catch((error) => {
+        console.error("Could not load agents.json:", error);
+        document.getElementById('status').innerText = "COULD NOT LOAD AGENTS";
+    });
 
 }
 
@@ -59,7 +69,7 @@ function alertUser(statusText = '', chosenAgentText = '') {
     agent_preview.src ='./assets/images/slurp.gif';
     status.innerText = statusText;
     chosenAgent.innerText = chosenAgentText;
-    
+
 }
 
 function askUserToChooseAgent() {
@@ -67,10 +77,11 @@ function askUserToChooseAgent() {
     let status = document.getElementById('status');
     let chosenAgent = document.getElementById('chosen-agent');
     let agent_preview = document.getElementById('agent-preview');
- 
+
     agent_preview.src ='./assets/images/slurp.gif';
     status.innerText = "CHOOSE AN AGENT";
     chosenAgent.innerText = "..."
+    hideStopButton();
 
 }
 
@@ -101,7 +112,7 @@ function initiateSkewScroll() {
         if (speed > 10) speed = 10;
         if (speed < -10) speed = -10;
         section.style.transform = `skewY(${ speed }deg)`;
-        
+
         currentPos = newPos;
         requestAnimationFrame(update);
     }
@@ -114,11 +125,11 @@ function pickAgent( agent ) {
 
     document.getElementById('status').innerText = "WAITING FOR PRE-GAME"
     document.getElementById('chosen-agent').innerText = agent.toUpperCase();
-    document.getElementById('agent-preview').src = `./assets/images/agent-previews/${ agent.toLowerCase()}-preview.gif`;
+    document.getElementById('agent-preview').src = `./assets/images/agent-previews/${ agent.toLowerCase() }-preview.gif`;
     showStopButton();
-    
+
     gtag('event', `agent_selected_${agent.split(' ').join('-')}`, {});
-    
+
     eel.try_lock(agent);
 
 }
@@ -126,17 +137,40 @@ function pickAgent( agent ) {
 function initializeSearch() {
 
     const searchInput = document.getElementById('agent-search');
+    const MAX_FUZZY_LENGTH = 32;
+    const MAX_FUZZY_DISTANCE = 2;
 
-    function levenshteinDistance (s, t) {
+    // Iterative Levenshtein distance (the recursive version was exponential and froze
+    // the UI on long pasted search terms).
+    function levenshteinDistance (source, target) {
 
-        if (!s.length) return t.length;
-        if (!t.length) return s.length;
- 
-        return Math.min(
-                levenshteinDistance(s.substr(1), t) + 1,
-                levenshteinDistance(t.substr(1), s) + 1,
-                levenshteinDistance(s.substr(1), t.substr(1)) + (s.charAt(0).toLowerCase() !== t.charAt(0).toLowerCase() ? 1 : 0)
-        );
+        if (source === target) return 0;
+        if (!source.length) return target.length;
+        if (!target.length) return source.length;
+
+        let previousRow = Array.from({ length: target.length + 1 }, (_, index) => index);
+
+        for (let i = 1; i <= source.length; i++) {
+
+            const currentRow = [i];
+
+            for (let j = 1; j <= target.length; j++) {
+
+                const substitutionCost = source[i - 1] === target[j - 1] ? 0 : 1;
+
+                currentRow[j] = Math.min(
+                    currentRow[j - 1] + 1,
+                    previousRow[j] + 1,
+                    previousRow[j - 1] + substitutionCost
+                );
+
+            }
+
+            previousRow = currentRow;
+
+        }
+
+        return previousRow[target.length];
 
     }
 
@@ -144,15 +178,16 @@ function initializeSearch() {
 
         const searchTerm = e.target.value.toLowerCase().trim();
         const agents = document.querySelectorAll('.agent');
+        const allowFuzzy = searchTerm.length > 0 && searchTerm.length <= MAX_FUZZY_LENGTH;
 
         let showAgents = [];
         let hideAgents = [];
-        
+
         agents.forEach(agent => {
 
             const agentName = agent.querySelector('p').innerText.toLowerCase();
 
-            if (agentName.includes(searchTerm)) {
+            if (searchTerm.length === 0 || agentName.includes(searchTerm)) {
                 showAgents.push({agent: agent, agentName: agentName});
             }
 
@@ -162,19 +197,17 @@ function initializeSearch() {
 
         });
 
-        if (showAgents.length == 0) {
+        if (showAgents.length === 0 && allowFuzzy) {
 
-            for (const agentStatus of hideAgents) {
+            const fuzzyMatches = hideAgents.filter(({agentName}) =>
+                Math.abs(searchTerm.length - agentName.length) <= MAX_FUZZY_DISTANCE &&
+                levenshteinDistance(searchTerm, agentName) <= MAX_FUZZY_DISTANCE
+            );
 
-                if ( levenshteinDistance(searchTerm, agentStatus.agentName) < 3 ) {
-                    showAgents.push(agentStatus);
-                    hideAgents = hideAgents.filter(agent => agent !== agentStatus);
-                }
-    
-            }
+            showAgents = fuzzyMatches;
+            hideAgents = hideAgents.filter(agent => !fuzzyMatches.includes(agent));
 
         }
-
 
         for (const agentStatus of showAgents) {
             agentStatus.agent.classList.remove('hidden');

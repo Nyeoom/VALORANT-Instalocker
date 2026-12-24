@@ -1,318 +1,356 @@
-"""
-IMPORTS
-"""
+"""VALORANT Instalocker backend: waits for agent select and locks the chosen agent."""
+import json
+import logging
+import os
+import re
+import shutil
+import sys
+import tempfile
+import time
+import webbrowser
+from sys import argv
+
 import eel
+import psutil
 from screeninfo import get_monitors
 from valclient.client import Client
-import webbrowser
-import os
-import psutil
-from sys import argv
-import logging
-import time
+from valclient.exceptions import PhaseError, ResponseError
 
 """
 CONSTANTS
 """
 
-# Find the screen dimensions, reduce size x1.7 times. Scale window to that height.
-SCREEN_DIMENSIONS = (
-    list(get_monitors())[0].width // 1.7,
-    list(get_monitors())[0].height // 1.7,
-)
+# PyInstaller one-file builds unpack the app into sys._MEIPASS. Eel resolves its web
+# directory against that folder, so keep the relative name in frozen builds.
+FROZEN = getattr(sys, "frozen", False)
+APP_ROOT = sys._MEIPASS if FROZEN else os.path.dirname(os.path.abspath(__file__))
+WEB_DIR = "web" if FROZEN else os.path.join(APP_ROOT, "web")
+AGENTS_FILE = os.path.join(APP_ROOT, "web", "json", "agents.json")
 
 # Socials, don't touch! >:(
 INSTAGRAM = "https://www.instagram.com/kronsuki/"
 GITHUB = "https://github.com/SuppliedOrange/"
 
 # Customize this to your preference
-LOOP_DELAY = 3 # Do not set this to less than 3 unless you know what you're doing.
+LOOP_DELAY = 3  # Do not set this to less than 3 unless you know what you're doing.
 LOCK_DELAY = 0
 HOVER_DELAY = 0
 
-# Used by the iterating runtime code
+# Used by the iterating runtime code. AGENT is the UUID of the current target and
+# _SESSION_ID increments on every start/stop so stale attempts exit on their next check.
 AGENT = None
-SEEN_MATCHES = []
+AGENT_NAME = None
 RUNNING = False
+SEEN_MATCHES = []
+MAX_SEEN_MATCHES = 20
+_SESSION_ID = 0
 
-# All the codes right here so we don't need to fetch anything. This is also in web/json/agents.json so make changes in both places.
-# The reason this is here at all is because I failed to fetch from localhost:port/json/agents.json from within this file.
-AGENT_CODES = {
-    "Reyna": "a3bfb853-43b2-7238-a4f1-ad90e9e46bcc",
-    "Clove": "1dbf2edd-4729-0984-3115-daa5eed44993",
-    "Jett": "add6443a-41bd-e414-f6ad-e58d267f4e95",
-    "Omen": "8e253930-4c05-31dd-1b6c-968525494517",
-    "Sage": "569fdd95-4d10-43ab-ca70-79becc718b46",
-    "Sova": "320b2a48-4d9b-a075-30f1-1f93a9b638fa",
-    "Gekko": "e370fa57-4757-3604-3648-499e1f642d3f",
-    "Neon": "bb2a4828-46eb-8cd1-e765-15848195d751",
-    "Raze": "f94c3b30-42be-e959-889c-5aa313dba261",
-    "Tejo": "b444168c-4e35-8076-db47-ef9bf368f384",
-    "Cypher": "117ed9e3-49f3-6512-3ccf-0cada7e3823b",
-    "Chamber": "22697a3d-45bf-8dd7-4fec-84a9e28c69d7",
-    "Killjoy": "1e58de9c-4950-5125-93e9-a0aee9f98746",
-    "Phoenix": "eb93336a-449b-9c1b-0a54-a891f7921d69",
-    "Skye": "6f2a04ca-43e0-be17-7f36-b3908627744d",
-    "Brimstone": "9f0d8ba9-4140-b941-57d3-a7ad57c6b417",
-    "Breach": "5f8d3a7f-467b-97f3-062c-13acf203c006",
-    "Fade": "dade69b4-4f5a-8528-247b-219e5a1facd6",
-    "Yoru": "7f94d92c-4234-0a36-9646-3a87eb8b5c89",
-    "Kayo": "601dbbe7-43ce-be57-2a40-4abd24953621",
-    "Astra": "41fb69c1-4189-7b37-f117-bcaf1e96f1bf",
-    "Viper": "707eab51-4836-f488-046a-cda6bf494859",
-    "Harbor": "95b78ed7-4637-86d9-7e41-71ba8c293152",
-    "Deadlock": "cc8b64c8-4b25-4ff9-6e7f-37b4da43d235",
-    "Iso": "0e38b510-41a8-5780-5e8f-568b2a4f2d6c",
-    "Vyse": "efba5359-4016-a1e5-7626-b1ae76895940",
-    "Waylay": "df1cb487-4902-002e-5c17-d28e83e78588",
-    "Miks": "7c8a4701-4de6-9355-b254-e09bc2a34b72",
-    "Veto": "92eeef5d-43b5-1d4a-8d03-b3927a09034b"
-}
+UUID_PATTERN = re.compile(
+    r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.IGNORECASE
+)
+REGION_PATTERNS = (
+    re.compile(rb"regions/([a-z]+)"),
+    re.compile(rb"config/([a-z]+)"),
+)
 
 VALORANT_PROCESS_NAMES = [
     "VALORANT.exe",
     "VALORANT-Win64-Shipping.exe",
-    "VALORANT-Win32-Shipping.exe"
+    "VALORANT-Win32-Shipping.exe",
 ]
 
 # Enable or disable debugging through an arg.
-DEBUG = any( ['--debug' in arg.lower() for arg in argv] )
-logger = logging.getLogger("VALORANT_INSTALOCKER" + __name__)
+DEBUG = any("--debug" in arg.lower() for arg in argv)
+logger = logging.getLogger("VALORANT_INSTALOCKER")
 
-# Initialize debugger
 if DEBUG:
-    logger_filename = "valorant_instalocker.log"
-    logging.basicConfig( filename=logger_filename, encoding='utf-8', level=logging.DEBUG )
-    with open(logger_filename, "w"): pass # erase all content
-    logger.debug(f"""\nPreferences:\nloop delay: {LOOP_DELAY}\nlock delay: {LOCK_DELAY}\nhover delay: {HOVER_DELAY}""")
+    log_path = os.path.join(os.getcwd(), "valorant_instalocker.log")
+    try:
+        with open(log_path, "w", encoding="utf-8"):
+            pass  # erase previous run before the log handler opens the file
+    except OSError:
+        log_path = os.path.join(tempfile.gettempdir(), "valorant_instalocker.log")
+    logging.basicConfig(
+        filename=log_path,
+        encoding="utf-8",
+        level=logging.DEBUG,
+        format="%(asctime)s %(levelname)s %(message)s",
+    )
+    logger.debug(
+        "Preferences: loop delay: %s, lock delay: %s, hover delay: %s",
+        LOOP_DELAY,
+        LOCK_DELAY,
+        HOVER_DELAY,
+    )
+
+
+def get_window_size():
+    """Return the primary monitor's dimensions scaled down for the app window."""
+    try:
+        monitors = list(get_monitors())
+    except Exception:
+        monitors = []
+    primary = next((m for m in monitors if getattr(m, "is_primary", False)), None)
+    if primary is None and monitors:
+        primary = monitors[0]
+    if primary is None:
+        return (1280, 720)
+    return (int(primary.width / 1.7), int(primary.height / 1.7))
+
+
+def load_agent_codes(path=AGENTS_FILE):
+    """Load the agent name -> UUID table from the web app's JSON; fail loudly if broken."""
+    with open(path, "r", encoding="utf-8") as agents_file:
+        codes = json.load(agents_file)
+
+    if not isinstance(codes, dict) or not codes:
+        raise ValueError(f"{path} must contain a non-empty JSON object")
+    for name, code in codes.items():
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError(f"Invalid agent name in {path}: {name!r}")
+        if not isinstance(code, str) or not UUID_PATTERN.match(code):
+            raise ValueError(f"Invalid UUID for {name} in {path}: {code!r}")
+    return codes
+
+
+# Single source of truth for the backend; web/json/agents.json also drives the UI list.
+AGENT_CODES = load_agent_codes()
+VALID_REGIONS = set(Client.fetch_regions())
+SCREEN_DIMENSIONS = get_window_size()
 
 """
 FUNCTIONS
 """
-    
-def get_region():
-    """
-    Get the region code of the current game.
-    """
-    region = None
 
-    with open( os.path.join(os.getenv("LOCALAPPDATA"), R"VALORANT\Saved\Logs\ShooterGame.log"), "rb",) as f:
-        lines = f.readlines()
-    
-    logger.debug(f"Lines from ShooterGame.log: {len(lines)}")
 
-    # Region finder Test 1
-    if not region:
+def get_region(log_path=None):
+    """Return the region code from VALORANT's ShooterGame.log, or None if it isn't there."""
+    if log_path is None:
+        local_app_data = os.environ.get("LOCALAPPDATA")
+        if not local_app_data:
+            logger.debug("LOCALAPPDATA is not set; cannot locate ShooterGame.log")
+            return None
+        log_path = os.path.join(
+            local_app_data, "VALORANT", "Saved", "Logs", "ShooterGame.log"
+        )
+
+    try:
+        with open(log_path, "rb") as log_file:
+            lines = log_file.readlines()
+    except OSError as error:
+        logger.debug("Could not read ShooterGame.log at %s: %s", log_path, error)
+        return None
+
+    logger.debug("Lines from ShooterGame.log: %d", len(lines))
+
+    for pattern in REGION_PATTERNS:
         for line in lines:
-            if b"regions/" in line:
-                logger.debug(f"Testing {line}")
-                region = line.split(b"regions/")[1].split(b"]")[0]
-                region = region.decode()
-                break
-                
-    # Region finder Test 2
-    if not region:
-        for line in lines:
-            if b"config/" in line:
-                logger.debug(f"Testing {line}")
-                region = line.split(b"config/")[1].split(b"]")[0]
-                region = region.decode()
-                break
-    
-    logger.debug(f"Region: {region}")
-    
-    return region
-        
+            match = pattern.search(line.lower())
+            if match is None:
+                continue
+            region = match.group(1).decode("ascii")
+            if region in VALID_REGIONS:
+                logger.debug("Region: %s", region)
+                return region
 
-def errorAlert(line1, line2, time):
-    """
-    Change the status text and the chosen agent text into an error.
-    Sleep for some time before changing it back
-    """
-    logger.error(f"Error alert raised: {line1} {line2}")
-    eel.alertUser(line1, line2)
-    eel.sleep(time)
-    eel.askUserToChooseAgent()
+    logger.debug("Region not found in ShooterGame.log")
+    return None
 
 
-@eel.expose 
+def valorant_running():
+    """Return True if a VALORANT game process is in the process list."""
+    process_names = set()
+    try:
+        for process in psutil.process_iter(["name"]):
+            name = process.info.get("name")
+            if name:
+                process_names.add(name)
+    except psutil.Error as error:
+        logger.debug("Could not enumerate processes: %s", error)
+
+    running = any(name in process_names for name in VALORANT_PROCESS_NAMES)
+    if not running:
+        logger.debug("VALORANT process not found. Process list: %s", sorted(process_names))
+    return running
+
+
+def error_alert(line1, line2, duration, session_id=None):
+    """Show an error in the UI, wait, then return to agent selection."""
+    if session_id is not None and session_id != _SESSION_ID:
+        logger.debug("Ignoring alert for stale session %s: %s %s", session_id, line1, line2)
+        return
+
+    logger.error("Error alert raised: %s %s", line1, line2)
+
+    # Clear the active session before alerting so a click during the sleep starts fresh
+    # instead of retargeting a loop that is about to exit.
+    if RUNNING or AGENT is not None:
+        stop_lock()
+    alert_session = _SESSION_ID
+
+    eel.alertUser(str(line1), str(line2))
+    eel.sleep(duration)
+    if _SESSION_ID == alert_session:
+        eel.askUserToChooseAgent()
+
+
+def _raise_for_pregame_error(response, action):
+    """valclient's post() returns API error bodies instead of raising; surface them."""
+    if isinstance(response, dict):
+        status = response.get("httpStatus")
+        if isinstance(status, int) and status >= 400:
+            message = response.get("message") or response.get("errorCode") or f"HTTP {status}"
+            raise ResponseError(f"Could not {action} agent: {message}")
+
+
+@eel.expose
 def stop_lock():
-    """
-    Change state from running to disabled to stop the locking process
-    """
-    global RUNNING
-    global AGENT
+    """Stop the locking loop and forget the current target."""
+    global RUNNING, AGENT, AGENT_NAME, _SESSION_ID
+
+    _SESSION_ID += 1
     RUNNING = False
     AGENT = None
+    AGENT_NAME = None
     eel.hideStopButton()
     logger.debug("Stopping agent locking")
 
 
-@eel.expose
-def try_lock(agent):
-    """
-    START TO ATTEMPT LOCKING AN AGENT
-    """
-    global RUNNING
-    global AGENT
-    global SEEN_MATCHES
-    
-    logger.debug(f"User requested to lock agent: {agent}. Attempting to lock...")
-
-    # if valorant isnt on, mock the user
-    running_process_names = [p.name() for p in psutil.process_iter()]
-    if not any(valorant_process in running_process_names for valorant_process in VALORANT_PROCESS_NAMES):
-
-        if RUNNING:
-
-            stop_lock()
-
-            logger.debug("Valorant wasn't detected in process list so stopped locking.\nProcess list:")
-            logger.debug(str(running_process_names))
-        
-        else:
-            logger.debug("Valorant wasn't detected in process list when attempted to lock\nProcess list:")
-            logger.debug(str(running_process_names))
-
-        return errorAlert("TURN VALORANT ON", "YOU CLOWN", 3)
-
-    try:  # try and get the region code automatically
-        logger.debug('Trying to find region...')
-        region_code = get_region()
-
-    except:
-
-        if RUNNING:
-            logger.debug("Region wasn't found so stopped locking")
-            stop_lock()
-
-        return errorAlert("COULD NOT FIND REGION", "TRY LOGGING IN AGAIN", 5)
-    
-    if ( RUNNING ): # if we're already attempting to select an agent, simply change what agent we're trying to select
-        logger.debug(f"Agent changed to {agent}")
-        AGENT = AGENT_CODES[agent]
-        return
-
-    logger.debug(f"Starting to lock {agent}")
-
-    try:
-
-        logger.debug("Initializing a valclient instance...")
-        client = Client(region=region_code)
-        logger.debug("Initialized a valclient instance.")
-
-    except ValueError:
-        return errorAlert("COULD NOT INITIALIZE", "A VALCLIENT", 5)
-    
-    except Exception as e:
-        logger.error(e)
-        raise Exception(e)
-
-    logger.debug("Activating valclient instance...")
-
-    try:
-        client.activate()
-
-    except Exception as e:
-        logger.error(f"Exception occurred during valclient activation: {str(e)}")
-        raise Exception(e)
-
-    logger.debug("Activated valclient instance")
-
-    RUNNING = True  # Mark as actively trying to lock an agent
-
-    while RUNNING:
+def _lock_loop(client, session_id):
+    """Poll for agent select and lock the current target; exits on success, stop, or error."""
+    while RUNNING and session_id == _SESSION_ID:
         eel.sleep(LOOP_DELAY)
-        logger.debug(f"Loop delay waiting {LOOP_DELAY} seconds")
-
-        if not RUNNING:
-            logger.debug("No longer running, ending locking loop")
-            return  # Probably terminated
+        if not RUNNING or session_id != _SESSION_ID:
+            break
 
         logger.debug("Rechecking for pre-game...")
-
         try:
-
-            presence = client.fetch_presence(client.puuid)
-
-            logger.debug(f"Fetched presence: {presence}")
-
-            if not presence:
-                logger.debug("No presence data found, skipping iteration.")
-                errorAlert("NO PRESENCE DATA", "CRITICAL ERROR", 5)
-                continue
-
-            matchPresenceData = presence['matchPresenceData']
-
-            if not matchPresenceData:
-                logger.debug("No match presence data found, skipping iteration.")
-                errorAlert("NO MATCH PRESENCE DATA", "", 5)
-                continue
-
-            sessionState = matchPresenceData['sessionLoopState']
-            
-            if not sessionState:
-                logger.debug("No session loop state found, skipping iteration.")
-                errorAlert("NO SESSION STATE", "", 5)
-                continue
-
-            matchID = client.pregame_fetch_match()["ID"]
-
-            logger.debug(f"Session State: {sessionState}\nMatch ID: {matchID}")
-
-            if sessionState == "PREGAME" and matchID not in SEEN_MATCHES:
-
-                logger.debug("Pregame found. Adding match ID to seen matches and proceeding to lock.")
-
-                SEEN_MATCHES.append(
-                    matchID
-                )  # If we've seen this match before, leave it be.
-
-                logger.debug(f"Seen matches: {SEEN_MATCHES}")
-
-                eel.changeStatus("LOCKING")
-
-                if not AGENT:
-                    logger.debug(f"Setting agent code to {agent}")
-                    AGENT = AGENT_CODES[agent]
-
-                start_time = time.time()
-
-                eel.sleep(HOVER_DELAY)
-                logger.debug(f"Hover delay waiting {HOVER_DELAY} seconds")
-
-                client.pregame_select_character(AGENT)
-                logger.debug(f"Selected agent: {agent} with code {AGENT}")
-
-                eel.sleep(LOCK_DELAY)
-                logger.debug(f"Lock delay waiting {LOCK_DELAY} seconds")
-
-                client.pregame_lock_character(AGENT)
-                logger.debug(f"Locked agent: {agent} with code {AGENT}")
-
-                logger.debug(f"Agent selection process took {time.time() - start_time:.2f} seconds")
-
-                stop_lock()
-                logger.debug("Stopped locking loop since we're done.")
-
-                eel.changeStatus("LOCKED")
-
-                return True
-
-        except Exception as e:
-
-            if "You are not in a pre-game" in str(e):
-
-                logger.debug("Not in pre-game, skipping iteration. Full error: " + str(e))
-                continue
-
-            logger.error(f"Exception occurred during agent locking: {str(e)}")
+            match = client.pregame_fetch_match()
+        except PhaseError:
+            logger.debug("Not in pre-game, skipping iteration.")
+            continue
+        except Exception as error:
+            logger.error("Exception occurred while checking for pre-game: %s", error)
             logger.exception("Stack trace:")
+            error_alert("ERROR", str(error), 12, session_id=session_id)
+            return
 
-            if "pre-game" not in str(e):
-                errorAlert("ERROR", e, 12)
-                stop_lock()
+        match_id = match.get("ID") if isinstance(match, dict) else None
+        if not match_id:
+            logger.error("Pre-game response did not include a match ID: %r", match)
+            error_alert("NO MATCH DATA", "CRITICAL ERROR", 5, session_id=session_id)
+            return
+
+        logger.debug("Match ID: %s", match_id)
+        if match_id in SEEN_MATCHES:
+            logger.debug("Match %s was already seen, skipping iteration.", match_id)
+            continue
+
+        # Capture the target once so select and lock always name the same agent even if
+        # the user picks another agent while the request sequence is in flight.
+        target_code = AGENT
+        target_name = AGENT_NAME
+        if not target_code:
+            error_alert("NO AGENT SELECTED", "PICK AN AGENT", 5, session_id=session_id)
+            return
+
+        logger.debug("Pregame found. Locking %s (%s)", target_name, target_code)
+
+        eel.changeStatus("LOCKING")
+        start_time = time.time()
+        try:
+            eel.sleep(HOVER_DELAY)
+            if not RUNNING or session_id != _SESSION_ID:
+                logger.debug("Session stopped before selecting agent.")
                 return
+            _raise_for_pregame_error(client.pregame_select_character(target_code), "select")
+            logger.debug("Selected agent: %s with code %s", target_name, target_code)
+
+            eel.sleep(LOCK_DELAY)
+            if not RUNNING or session_id != _SESSION_ID:
+                logger.debug("Session stopped before locking agent.")
+                return
+            _raise_for_pregame_error(client.pregame_lock_character(target_code), "lock")
+            logger.debug("Locked agent: %s with code %s", target_name, target_code)
+        except PhaseError:
+            logger.debug("Pre-game ended before the agent could be locked.")
+            if session_id == _SESSION_ID:
+                eel.changeStatus("WAITING FOR PRE-GAME")
+            continue
+        except Exception as error:
+            logger.error("Exception occurred during agent locking: %s", error)
+            logger.exception("Stack trace:")
+            error_alert("ERROR", str(error), 12, session_id=session_id)
+            return
+
+        SEEN_MATCHES.append(match_id)
+        del SEEN_MATCHES[:-MAX_SEEN_MATCHES]
+
+        logger.debug("Agent selection process took %.2f seconds", time.time() - start_time)
+        if session_id == _SESSION_ID:
+            stop_lock()
+            eel.changeStatus("LOCKED")
+        logger.debug("Stopped locking loop since we're done.")
+        return
+
+
+@eel.expose
+def try_lock(agent):
+    """Start locking the named agent, or retarget the loop if one is already active."""
+    global RUNNING, AGENT, AGENT_NAME, _SESSION_ID
+
+    logger.debug("User requested to lock agent: %r", agent)
+
+    if not isinstance(agent, str) or agent not in AGENT_CODES:
+        logger.debug("Unknown agent requested: %r", agent)
+        return error_alert("UNKNOWN AGENT", "PICK ONE FROM THE LIST", 3)
+
+    # If Valorant isn't on, mock the user
+    if not valorant_running():
+        return error_alert("TURN VALORANT ON", "YOU CLOWN", 3)
+
+    if RUNNING:  # Already polling: just switch what we're trying to lock.
+        AGENT = AGENT_CODES[agent]
+        AGENT_NAME = agent
+        logger.debug("Agent changed to %s (%s)", agent, AGENT)
+        return
+
+    region_code = get_region()
+    if not region_code:
+        return error_alert("COULD NOT FIND REGION", "TRY LOGGING IN AGAIN", 5)
+
+    try:
+        logger.debug("Initializing a valclient instance...")
+        client = Client(region=region_code)
+    except ValueError as error:
+        logger.error("Could not initialize valclient: %s", error)
+        return error_alert("COULD NOT INITIALIZE", "A VALCLIENT", 5)
+    except Exception as error:
+        logger.error("Unexpected error initializing valclient: %s", error)
+        return error_alert("COULD NOT INITIALIZE", str(error), 5)
+
+    # Claim the session before activate(): it does network I/O, so another click can
+    # arrive while it's in flight and must retarget instead of starting a second loop.
+    _SESSION_ID += 1
+    session_id = _SESSION_ID
+    RUNNING = True
+    AGENT = AGENT_CODES[agent]
+    AGENT_NAME = agent
+
+    logger.debug("Activating valclient instance...")
+    try:
+        client.activate()
+    except Exception as error:
+        logger.error("Exception occurred during valclient activation: %s", error)
+        error_alert("COULD NOT ACTIVATE", "IS VALORANT RUNNING?", 5, session_id=session_id)
+        return
+
+    if not RUNNING or session_id != _SESSION_ID:
+        logger.debug("Locking session was stopped during activation")
+        return
+
+    logger.debug("Activated valclient instance")
+    _lock_loop(client, session_id)
 
 
 @eel.expose
@@ -324,43 +362,59 @@ def open_instagram():
 def open_github():
     webbrowser.open(GITHUB)
 
+
+def find_chrome():
+    """Return the path to Chrome, or None. Eel only opens a Chrome app window if it exists."""
+    candidates = []
+    for env_var in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA"):
+        base = os.environ.get(env_var)
+        if base:
+            candidates.append(os.path.join(base, r"Google\Chrome\Application\chrome.exe"))
+    candidates.append(shutil.which("chrome"))
+
+    for candidate in candidates:
+        if candidate and os.path.isfile(candidate):
+            return candidate
+
+    try:
+        import winreg
+    except ImportError:
+        return None
+
+    for hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+        try:
+            with winreg.OpenKey(
+                hive, r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe"
+            ) as key:
+                path = winreg.QueryValue(key, None)
+        except OSError:
+            continue
+        if path and os.path.isfile(path):
+            return path
+    return None
+
+
 def check_chrome_installed():
-
     logger.debug("Checking for chrome..")
-
-    def get_drives():
-        
-        logger.debug("Getting all drives")
-        import win32api # type: ignore because pywin32 fulfils this.
-        
-        drives = win32api.GetLogicalDriveStrings()
-        logger.debug(f"Drives: {drives}")
-
-        drives = drives.split('\000')[:-1]
-        logger.debug(f"Formatted drives: {drives}")
-
-        return drives
-
-    for drive in get_drives():
-        CHROME_PATH = drive + r"Program Files\Google\Chrome\Application\chrome.exe"
-        if os.path.exists(CHROME_PATH): 
-            logger.debug(f"Found chrome at {CHROME_PATH}")
-            return True
-    
+    chrome_path = find_chrome()
+    if chrome_path:
+        logger.debug("Found chrome at %s", chrome_path)
+        return True
     logger.debug("Could not find chrome. Launching with default browser.")
     return False
 
-"""
-INITIALIZING THE EEL APPLICATION
-"""
-eel.init("web")
 
-# Try launching with chrome, otherwise launch it in their default browser
+def main():
+    """Initialise Eel with the web folder and open the app window."""
+    eel.init(WEB_DIR)
 
-if check_chrome_installed():
-    logger.debug("Starting eel with chrome")
-    eel.start("index.html", size=(SCREEN_DIMENSIONS), mode="chrome")
-    
-else:
-    logger.debug("Starting eel with default browser")
-    eel.start("index.html", size=(SCREEN_DIMENSIONS), mode="default")
+    if check_chrome_installed():
+        logger.debug("Starting eel with chrome")
+        eel.start("index.html", size=SCREEN_DIMENSIONS, mode="chrome", port=0)
+    else:
+        logger.debug("Starting eel with default browser")
+        eel.start("index.html", size=SCREEN_DIMENSIONS, mode="default", port=0)
+
+
+if __name__ == "__main__":
+    main()

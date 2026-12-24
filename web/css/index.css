@@ -151,7 +151,7 @@ body {
     display: block;
     margin: 0 auto;
     color: #ff9aff;
-    border: 1px solid#ff9aff;
+    border: 1px solid #ff9aff;
     box-shadow: 0 0 5px #ff9aff, 0 0 5px #ff9aff inset;
     z-index: 1;
 }

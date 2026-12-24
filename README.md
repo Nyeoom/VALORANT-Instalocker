@@ -1,10 +1,9 @@
-# ⚠ Unmaintained
-You may choose to lose the outdated valclient library and use something else to make it work for yourself. If you're a developer yourself and you're interested in this, please check out https://github.com/SuppliedOrange/VALORANT-Instalocker/issues/29
--------------------------------
-![image](https://github.com/SuppliedOrange/VALORANT-Instalocker/assets/70258998/000c238b-c72e-4682-abc6-90fca7d2cbda)
-
 # VALORANT Instalocker
 A VALORANT Instalocker with a clean GUI
+
+> This fork keeps the agent list current (through **Hush**) and fixes bugs from the original project.
+-------------------------------
+![image](https://github.com/SuppliedOrange/VALORANT-Instalocker/assets/70258998/000c238b-c72e-4682-abc6-90fca7d2cbda)
 
 <br>
 
@@ -14,6 +13,7 @@ A VALORANT Instalocker with a clean GUI
 ## 🎡 Features
 
 - Select an agent, hop into a game and it instalocks before you even know it!
+- Includes every agent up through **Hush** (Duelist, released October 27, 2026)
 - Works separately from the game through the VALORANT API using [valclient](https://github.com/colinhartigan/valclient.py)
 - Allows you to stop the application from waiting for pre-game whenever
 - Allows you to switch between characters while instalocking
@@ -57,31 +57,21 @@ Instalocking is a bannable offense. You likely won't get banned unless you go ar
 
 <br>
 
-## 🛠 Building 
+## 🛠 Building
 
-- For your convinience, simply use `install.bat` and then `build.bat` after downloading the repository for a smooth, automated process! After that, you're done. If you insist otherwise, follow ahead.
-
-- ~~Use a python version lower than 3.12 or you'll end up with [this error](https://stackoverflow.com/questions/77232001/python-eel-module-unable-to-use-import-bottle-ext-websocket-as-wbs-modulenotfoun). You also cannot use python 3.10.0 because there is a [pyinstaller issue](https://github.com/pyinstaller/pyinstaller/issues/6301) with it. I used 3.10.10.~~ This issue is probably fixed now. You should be able to run it with latest versions of python without the bottle.py fix. It will still exist just in case.
-
-- Run `python -m pip install -r requirements.txt`
-
-- Building a distributable:
-    <br>
-    - ~~Run the `replace_bottle.py` code in install_and_build. This step counters an issue with pyinstaller. You can also do this manually by going to your python's directory / Libs / site-packages and then replacing bottle.py with the latest variant. [(See this issue)](https://github.com/SuppliedOrange/VALORANT-Instalocker/issues/3)~~ Likely unnecessary.
-    - Run `python -m eel main.py web --onefile --noconsole --icon=./web/favicon.ico --name="VALORANT Instalocker"`
-    - A distributable should appear in ./dist
-
-- Running with python: 
-    <br>
-    - Run `python main.py`
+- For your convenience, run `install.bat` and then `build.bat`. The executable will be placed in `./dist`.
+- Manual setup on Windows:
+    - `python -m pip install -r requirements.txt`
+    - `python main.py` to run from source
+    - `python install_and_build/build.py` to build a one-file executable with PyInstaller (bundles `web/` and Eel's `eel.js`)
 
 <br>
 
 ## Adding agents
 
-- Add the agent name and their UUID in `./main.py` and `./web/json/agents.json` respectively. Note that the agent hierarchy depends on `agents.json`.
+- Add the agent name and UUID to `./web/json/agents.json`. It is the single source of truth: the UI builds its list from it and `main.py` loads and validates the same file at startup. The order in this file controls the agent order in the UI.
 
-- Add an agent banner in `./web/assets/images/agent-banners`, The file name must be the agent's name in *lower case* and the file should be a *.png* <br>
+- Add an agent banner in `./web/assets/images/agent-banners`. The file name must be the agent's name in *lower case* and the file should be a real PNG. <br>
   The css that crops the banner is as follows. Crop the banner image and adjust it accordingly:
   ```css
   .agent-thumb {
@@ -97,7 +87,7 @@ Instalocking is a bannable offense. You likely won't get banned unless you go ar
   }
   ```
 
-- Add an agent preview in `./web/assets/images/agent-previews`. The file name must be the agent's name in *lower case* and the file should be a *.gif*
+- Add an agent preview in `./web/assets/images/agent-previews`. The file name must be the agent's name in *lower case* with a `-preview.gif` suffix and the file should be a real GIF.
 
 <br>
 
@@ -107,6 +97,7 @@ Instalocking is a bannable offense. You likely won't get banned unless you go ar
 
 - For most issues, use the `--debug` parameter to log everything that happens when you try to instalock then make an issue on github:
   [Method 1](https://i.imgur.com/InEbwdz.mp4) [Method 2](https://i.imgur.com/R5ElrrP.png) <br>
+  The log is written to `valorant_instalocker.log` in the folder the app was started from (or your temp folder if that folder isn't writable).
   
 - Sometimes the instalocker waits for a few seconds after the loading screen to instalock, this is because it scans for the pre-game screen every 3 seconds. You can change the loop delay in the code for yourself.
 
@@ -121,6 +112,7 @@ Instalocking is a bannable offense. You likely won't get banned unless you go ar
 - All agent banners with the black background art style were made by [ExCharny](https://www.deviantart.com/excharny)
 - Clove Banner by [slynxoxo](https://twitter.com/slynxoxo/) from [this post](https://twitter.com/slynxoxo/status/1771862541850861971)
 - Most Agent previews (sprays and official stickers) are from the official [VALORANT giphy page](https://giphy.com/playvalorant)
+- Hush banner and preview use official Riot Games VALORANT assets from [playvalorant.com](https://playvalorant.com/en-us/agents/hush/)
 - [munibug](https://www.twitch.tv/munibug) gif by [@walfieee](https://twitter.com/walfieee)
 - Application Icon and Favicon by [u/Odeuo](https://www.reddit.com/user/Odeuo/)
 - Some of the agent previews and banners come from unknown sources, let me know if you find their sources!

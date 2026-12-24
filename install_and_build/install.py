@@ -1,24 +1,26 @@
-import os
+"""Install the Python dependencies needed to run and build VALORANT Instalocker."""
+import subprocess
 import sys
+from pathlib import Path
 
-# Get the major and minor numbers of the current python version
+ROOT = Path(__file__).resolve().parent.parent
+REQUIREMENTS = ROOT / "requirements.txt"
 
-PYTHON_VER = dict( zip( ("major", "minor", "patch"), tuple( sys.version_info ) [ 0 : 3 ] ) )
 
-''' # Fixed now.
-if PYTHON_VER['major'] >= 3 and PYTHON_VER['minor'] >= 12:
-    raise Exception("Your python version must not exceed 3.11 due to compatibility issues with bottle.py (https://github.com/bottlepy/bottle/issues/1430)")
-'''
+def main():
+    if sys.version_info[:3] == (3, 10, 0):
+        raise SystemExit(
+            "Python 3.10.0 has known issues with PyInstaller "
+            "(https://github.com/pyinstaller/pyinstaller/issues/6301). "
+            "Use another Python version."
+        )
 
-if PYTHON_VER['major'] == 3 and PYTHON_VER["minor"] == 10 and PYTHON_VER["patch"] == 0:
-    raise Exception("Your python is 3.10.0 which is known to have issues with pyinstaller (https://github.com/pyinstaller/pyinstaller/issues/6301).")
+    print(f"Installing dependencies from {REQUIREMENTS}")
+    subprocess.check_call(
+        [sys.executable, "-m", "pip", "install", "-r", str(REQUIREMENTS)]
+    )
+    print("Installed!")
 
-# Install the dependencies
-print("Installing dependencies")
-os.system('cd .. && python -m pip install -r requirements.txt')
 
-# Fix bottle.py ( refers to https://github.com/SuppliedOrange/VALORANT-Instalocker/issues/3 )
-print("Fixing bottle.py")
-os.system('python replace_bottle.py')
-
-print("Installed!")
+if __name__ == "__main__":
+    main()
