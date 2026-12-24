@@ -26,6 +26,11 @@ FROZEN = getattr(sys, "frozen", False)
 APP_ROOT = sys._MEIPASS if FROZEN else os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = "web" if FROZEN else os.path.join(APP_ROOT, "web")
 AGENTS_FILE = os.path.join(APP_ROOT, "web", "json", "agents.json")
+SETTINGS_FILE = os.path.join(
+    os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"),
+    "VALORANT Instalocker",
+    "settings.json",
+)
 
 # Socials, don't touch! >:(
 INSTAGRAM = "https://www.instagram.com/kronsuki/"
@@ -41,6 +46,7 @@ HOVER_DELAY = 0
 AGENT = None
 AGENT_NAME = None
 RUNNING = False
+CONTINUOUS = False  # False = lock once and stop; True = keep locking every game
 SEEN_MATCHES = []
 MAX_SEEN_MATCHES = 20
 _SESSION_ID = 0
@@ -113,10 +119,46 @@ def load_agent_codes(path=AGENTS_FILE):
     return codes
 
 
+def _parse_bool(value):
+    """Parse a boolean setting from JS/JSON inputs safely."""
+    if isinstance(value, str):
+        return value.strip().lower() in ("1", "true", "yes", "on", "continuous")
+    return bool(value)
+
+
+def load_settings(path=None):
+    """Load persisted settings, falling back to defaults when missing or invalid."""
+    target = SETTINGS_FILE if path is None else path
+    settings = {"continuous": False}
+    try:
+        with open(target, "r", encoding="utf-8") as settings_file:
+            data = json.load(settings_file)
+    except (OSError, ValueError) as error:
+        logger.debug("Could not load settings from %s: %s", target, error)
+        return settings
+    if isinstance(data, dict):
+        settings["continuous"] = _parse_bool(data.get("continuous", False))
+    return settings
+
+
+def save_settings(settings, path=None):
+    """Persist settings to disk; failures are logged and never break locking."""
+    target = SETTINGS_FILE if path is None else path
+    try:
+        parent = os.path.dirname(target)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+        with open(target, "w", encoding="utf-8") as settings_file:
+            json.dump(settings, settings_file, indent=2)
+    except OSError as error:
+        logger.debug("Could not save settings to %s: %s", target, error)
+
+
 # Single source of truth for the backend; web/json/agents.json also drives the UI list.
 AGENT_CODES = load_agent_codes()
 VALID_REGIONS = set(Client.fetch_regions())
 SCREEN_DIMENSIONS = get_window_size()
+CONTINUOUS = load_settings()["continuous"]
 
 """
 FUNCTIONS
@@ -216,8 +258,27 @@ def stop_lock():
     logger.debug("Stopping agent locking")
 
 
+@eel.expose
+def get_settings():
+    """Return the persisted settings for the UI."""
+    return {"continuous": CONTINUOUS}
+
+
+@eel.expose
+def set_continuous(enabled):
+    """Enable or disable continuous mode (keep locking every game until stopped)."""
+    global CONTINUOUS
+
+    CONTINUOUS = _parse_bool(enabled)
+    save_settings({"continuous": CONTINUOUS})
+    logger.debug("Continuous mode set to %s", CONTINUOUS)
+    return CONTINUOUS
+
+
 def _lock_loop(client, session_id):
-    """Poll for agent select and lock the current target; exits on success, stop, or error."""
+    """Poll for agent select and lock the current target; exits on once-lock, stop, or error."""
+    showing_locked = False
+
     while RUNNING and session_id == _SESSION_ID:
         eel.sleep(LOOP_DELAY)
         if not RUNNING or session_id != _SESSION_ID:
@@ -228,6 +289,9 @@ def _lock_loop(client, session_id):
             match = client.pregame_fetch_match()
         except PhaseError:
             logger.debug("Not in pre-game, skipping iteration.")
+            if showing_locked and session_id == _SESSION_ID:
+                eel.changeStatus("WAITING FOR PRE-GAME")
+                showing_locked = False
             continue
         except Exception as error:
             logger.error("Exception occurred while checking for pre-game: %s", error)
@@ -287,11 +351,21 @@ def _lock_loop(client, session_id):
         del SEEN_MATCHES[:-MAX_SEEN_MATCHES]
 
         logger.debug("Agent selection process took %.2f seconds", time.time() - start_time)
-        if session_id == _SESSION_ID:
+        if session_id != _SESSION_ID:
+            logger.debug("Session ended while locking; not updating status.")
+            return
+
+        if not CONTINUOUS:
             stop_lock()
             eel.changeStatus("LOCKED")
-        logger.debug("Stopped locking loop since we're done.")
-        return
+            logger.debug("Stopped locking loop since we're done.")
+            return
+
+        # Continuous mode: keep the session alive and wait for the next pre-game.
+        eel.changeStatus("LOCKED")
+        showing_locked = True
+        logger.debug("Agent locked; continuous mode keeps waiting for the next pre-game.")
+        continue
 
 
 @eel.expose

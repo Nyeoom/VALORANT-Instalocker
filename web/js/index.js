@@ -6,6 +6,8 @@ addEventListener('load', () => {
 
     initializeSearch();
 
+    initializeSettings();
+
     // EEL EXPOSING
     eel.expose( alertUser );
     eel.expose( askUserToChooseAgent );
@@ -55,6 +57,106 @@ function fillAgentList() {
         console.error("Could not load agents.json:", error);
         document.getElementById('status').innerText = "COULD NOT LOAD AGENTS";
     });
+
+}
+
+function toggleSettings() {
+
+    const panel = document.getElementById('settings-panel');
+    const toggle = document.getElementById('settings-toggle');
+    if (!panel) return;
+
+    const isOpen = !panel.classList.toggle('closed');
+    if (toggle) toggle.setAttribute('aria-expanded', String(isOpen));
+
+}
+
+function closeSettings() {
+
+    const panel = document.getElementById('settings-panel');
+    const toggle = document.getElementById('settings-toggle');
+    if (!panel) return;
+
+    panel.classList.add('closed');
+    if (toggle) toggle.setAttribute('aria-expanded', 'false');
+
+}
+
+function applyInstalockMode(mode, persist = true) {
+
+    const normalized = mode === 'continuous' ? 'continuous' : 'once';
+    const isContinuous = normalized === 'continuous';
+
+    document.querySelectorAll('input[name="instalock-mode"]').forEach((radio) => {
+        radio.checked = radio.value === normalized;
+    });
+    document.querySelectorAll('.settings-option').forEach((option) => {
+        const radio = option.querySelector('input[name="instalock-mode"]');
+        option.classList.toggle('selected', !!(radio && radio.checked));
+    });
+
+    const panel = document.getElementById('settings-panel');
+    if (panel) panel.dataset.mode = normalized;
+
+    const toggle = document.getElementById('settings-toggle');
+    if (toggle) toggle.classList.toggle('continuous-active', isContinuous);
+
+    const badge = document.getElementById('mode-badge');
+    if (badge) {
+        badge.innerText = isContinuous ? 'MODE: CONTINUOUS' : 'MODE: ONCE';
+        badge.classList.toggle('continuous-active', isContinuous);
+    }
+
+    if (persist && window.eel && typeof eel.set_continuous === 'function') {
+        eel.set_continuous(isContinuous);
+    }
+
+}
+
+function initializeSettings() {
+
+    let userChanged = false;
+
+    const toggle = document.getElementById('settings-toggle');
+    if (toggle) toggle.addEventListener('click', toggleSettings);
+
+    const closeBtn = document.getElementById('settings-close');
+    if (closeBtn) closeBtn.addEventListener('click', closeSettings);
+
+    const badge = document.getElementById('mode-badge');
+    if (badge) badge.addEventListener('click', toggleSettings);
+
+    document.querySelectorAll('input[name="instalock-mode"]').forEach((radio) => {
+        radio.addEventListener('change', () => {
+            if (!radio.checked) return;
+            userChanged = true;
+            applyInstalockMode(radio.value, true);
+        });
+    });
+
+    document.addEventListener('click', (event) => {
+        const panel = document.getElementById('settings-panel');
+        if (!panel || panel.classList.contains('closed')) return;
+        if (
+            event.target.closest('#settings-panel') ||
+            event.target.closest('#settings-toggle') ||
+            event.target.closest('#mode-badge')
+        ) {
+            return;
+        }
+        closeSettings();
+    });
+
+    document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape') closeSettings();
+    });
+
+    if (window.eel && typeof eel.get_settings === 'function') {
+        eel.get_settings()((settings) => {
+            if (userChanged) return;
+            applyInstalockMode(settings && settings.continuous ? 'continuous' : 'once', false);
+        });
+    }
 
 }
 

@@ -67,11 +67,47 @@
             <div id="left-panel" class="d-flex flex-column">
 
                 <div class="search-container">
-                    <input type="text" 
-                           id="agent-search" 
-                           class="agent-search" 
-                           placeholder="Search agents..."
-                           autocomplete="off">
+                    <div class="search-row">
+                        <input type="text" 
+                               id="agent-search" 
+                               class="agent-search" 
+                               placeholder="Search agents..."
+                               autocomplete="off">
+                        <button id="settings-toggle"
+                                class="settings-toggle"
+                                type="button"
+                                aria-label="Settings"
+                                aria-expanded="false"
+                                aria-controls="settings-panel"
+                                title="Settings">
+                            <svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <circle cx="12" cy="12" r="3.2"></circle>
+                                <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.56 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.65 8.9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34h.08A1.7 1.7 0 0 0 10.12 3V2.9a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87v.08a1.7 1.7 0 0 0 1.56 1.03H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.56 1.03z"></path>
+                            </svg>
+                        </button>
+                    </div>
+
+                    <div id="settings-panel" class="settings-panel closed" data-mode="once" role="dialog" aria-label="Settings">
+                        <div class="settings-header">
+                            <span>SETTINGS</span>
+                            <button id="settings-close" type="button" class="settings-close" aria-label="Close settings">&times;</button>
+                        </div>
+                        <p class="settings-label">INSTALOCK MODE</p>
+                        <label class="settings-option selected">
+                            <input type="radio" name="instalock-mode" value="once" checked>
+                            <span class="settings-option-text">
+                                <span class="settings-option-title">ONCE</span>
+                                <span class="settings-option-desc">Lock your agent once, then stop.</span>
+                            </span>
+                        </label>
+                        <label class="settings-option">
+                            <input type="radio" name="instalock-mode" value="continuous">
+                            <span class="settings-option-text">
+                                <span class="settings-option-title">CONTINUOUS</span>
+                                <span class="settings-option-desc">Keep locking the selected agent every game until you click STOP or close the app.</span>
+                            </span>
+                        </label>
+                    </div>
                 </div>
 
                 <section id="agents">
@@ -82,7 +118,11 @@
     
             </div>
     
-            <div class="d-flex flex-column flex-fill">
+            <div id="right-panel" class="d-flex flex-column flex-fill">
+
+                <button id="mode-badge" class="mode-badge" type="button" title="Change instalock mode">
+                    MODE: ONCE
+                </button>
 
                 <div id="main2" class="d-flex flex-column flex-fill justify-content-center">
         

@@ -1,7 +1,7 @@
 # VALORANT Instalocker
 A VALORANT Instalocker with a clean GUI
 
-> This fork keeps the agent list current (through **Hush**) and fixes bugs from the original project.
+> This fork keeps the agent list current (through **Hush**), adds a settings menu for continuous instalocking, and fixes bugs from the original project.
 -------------------------------
 ![image](https://github.com/SuppliedOrange/VALORANT-Instalocker/assets/70258998/000c238b-c72e-4682-abc6-90fca7d2cbda)
 
@@ -14,6 +14,7 @@ A VALORANT Instalocker with a clean GUI
 
 - Select an agent, hop into a game and it instalocks before you even know it!
 - Includes every agent up through **Hush** (Duelist, released October 27, 2026)
+- **Settings menu** (gear button next to the search bar, or the mode pill in the top-right) to switch between **Once** (stops after locking one game) and **Continuous** (keeps locking every game until you click **STOP** or close the app), saved across restarts
 - Works separately from the game through the VALORANT API using [valclient](https://github.com/colinhartigan/valclient.py)
 - Allows you to stop the application from waiting for pre-game whenever
 - Allows you to switch between characters while instalocking
@@ -35,6 +36,7 @@ A VALORANT Instalocker with a clean GUI
 ## ❔ How to use
 
 - Start VALORANT and this app.
+- (Optional) Click the gear button next to the search bar (or the mode pill in the top-right) to choose **Once** or **Continuous** instalock mode. Your choice is saved to `%LOCALAPPDATA%\VALORANT Instalocker\settings.json`.
 - Select any agent from the left-hand-side.
 - Instalocking should begin automatically, that's it!
 - Optionally, it's recommended to have [Google Chrome](https://www.google.com/intl/en_in/chrome/) installed. The .exe will simply open in your default browser otherwise, but it will still work.

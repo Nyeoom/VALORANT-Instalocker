@@ -22,6 +22,10 @@ body {
     overflow: hidden;
 }
 
+#right-panel {
+    position: relative;
+}
+
 #agents {
 	transition: transform 0.25s;
 	will-change: transform;
@@ -184,7 +188,15 @@ body {
     background: rgb(15, 14, 17);
 }
 
+.search-row {
+    display: flex;
+    align-items: center;
+    gap: 0.6vw;
+}
+
 .agent-search {
+    flex: 1 1 auto;
+    min-width: 0;
     width: 100%;
     padding: 0.8vw 1.5vw;
     font-family: Cantarell;
@@ -207,6 +219,175 @@ body {
 
 .agent-search::placeholder {
     color: rgba(255, 154, 255, 0.6);
+}
+
+.settings-toggle {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.8vw;
+    height: 2.8vw;
+    min-width: 34px;
+    min-height: 34px;
+    padding: 0;
+    border: 1px solid rgba(255, 154, 255, 0.4);
+    border-radius: 4px;
+    background: transparent;
+    color: #ff9aff;
+    font-size: 1.4vw;
+    line-height: 1;
+    cursor: pointer;
+    transition: all 0.25s ease;
+}
+
+.settings-toggle:hover,
+.settings-toggle[aria-expanded="true"] {
+    background: rgba(255, 154, 255, 0.14);
+    border-color: #ff9aff;
+    box-shadow: 0 0 10px rgba(255, 154, 255, 0.45);
+}
+
+.settings-toggle.continuous-active {
+    border-color: #ff9aff;
+    box-shadow: 0 0 8px rgba(255, 154, 255, 0.4), inset 0 0 6px rgba(255, 154, 255, 0.15);
+}
+
+.settings-panel {
+    position: absolute;
+    top: calc(100% - 0.2vw);
+    left: 1vw;
+    right: 1vw;
+    z-index: 300;
+    padding: 1vw 1.2vw 1.2vw;
+    background: rgb(22, 20, 26);
+    border: 1px solid rgba(255, 154, 255, 0.4);
+    border-radius: 6px;
+    box-shadow: 0 0.8vw 2.4vw rgba(0, 0, 0, 0.78), 0 0 1.2vw rgba(255, 154, 255, 0.18);
+    font-family: Cantarell;
+}
+
+.settings-panel.closed {
+    display: none;
+}
+
+.settings-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-family: Staatliches;
+    font-size: 1.55vw;
+    letter-spacing: 0.06em;
+    color: #ff9aff;
+}
+
+.settings-close {
+    background: transparent;
+    border: none;
+    color: rgba(255, 154, 255, 0.8);
+    font-size: 1.7vw;
+    line-height: 1;
+    cursor: pointer;
+    padding: 0 0.3vw;
+    transition: color 0.2s ease;
+}
+
+.settings-close:hover {
+    color: #ffffff;
+}
+
+.settings-label {
+    margin: 0.75vw 0 0.45vw;
+    font-size: 0.9vw;
+    letter-spacing: 0.12em;
+    color: rgba(255, 154, 255, 0.72);
+}
+
+.settings-option {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.75vw;
+    padding: 0.65vw 0.7vw;
+    margin-bottom: 0.45vw;
+    border-radius: 5px;
+    cursor: pointer;
+    transition: background 0.2s ease, box-shadow 0.2s ease;
+}
+
+.settings-option:last-child {
+    margin-bottom: 0;
+}
+
+.settings-option:hover {
+    background: rgba(255, 154, 255, 0.08);
+}
+
+.settings-option.selected {
+    background: rgba(255, 154, 255, 0.12);
+    box-shadow: inset 0 0 0 1px rgba(255, 154, 255, 0.4);
+}
+
+.settings-option input[type="radio"] {
+    accent-color: #ff9aff;
+    width: 1.1vw;
+    height: 1.1vw;
+    min-width: 14px;
+    min-height: 14px;
+    margin-top: 0.2vw;
+    cursor: pointer;
+}
+
+.settings-option-text {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15vw;
+}
+
+.settings-option-title {
+    font-family: Staatliches;
+    font-size: 1.25vw;
+    letter-spacing: 0.05em;
+    color: aliceblue;
+}
+
+.settings-option.selected .settings-option-title {
+    color: #ff9aff;
+}
+
+.settings-option-desc {
+    font-size: 0.92vw;
+    line-height: 1.35;
+    color: rgba(240, 248, 255, 0.72);
+}
+
+.mode-badge {
+    position: absolute;
+    top: 1.2vw;
+    right: 1.5vw;
+    z-index: 50;
+    padding: 0.35vw 0.85vw;
+    font-family: Cantarell;
+    font-size: 0.9vw;
+    letter-spacing: 0.1em;
+    color: rgba(240, 248, 255, 0.72);
+    background: rgba(255, 154, 255, 0.06);
+    border: 1px solid rgba(255, 154, 255, 0.28);
+    border-radius: 999px;
+    cursor: pointer;
+    transition: all 0.25s ease;
+}
+
+.mode-badge:hover {
+    color: #ffffff;
+    border-color: #ff9aff;
+    background: rgba(255, 154, 255, 0.14);
+}
+
+.mode-badge.continuous-active {
+    color: #ff9aff;
+    border-color: #ff9aff;
+    background: rgba(255, 154, 255, 0.14);
+    box-shadow: 0 0 10px rgba(255, 154, 255, 0.32);
 }
 
 .agent.hidden {
